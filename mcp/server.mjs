@@ -110,9 +110,10 @@ async function loadFromUrl(u) {
   if (gh) url = `https://raw.githubusercontent.com/${gh[1]}/${gh[2]}/${gh[4]}/${gh[5]}`;
   const csvUrl = /\.csv(\?.*)?$/i.test(url) ? url : url.replace(/\/?$/, '/') + 'data.csv';
   const baseUrl = csvUrl.replace(/[^/]*(\?.*)?$/, '');
-  const res = await fetch(csvUrl); if (!res.ok) throw new Error(`HTTP ${res.status} for ${csvUrl}`);
+  const get = (u) => fetch(u, { signal: AbortSignal.timeout(20000) }).catch((e) => { throw new Error(`Could not download ${u} (${e.name === 'TimeoutError' ? 'timed out after 20 s' : e.message}). Check the URL and your internet connection, or open the study from a folder instead.`); });
+  const res = await get(csvUrl); if (!res.ok) throw new Error(`HTTP ${res.status} for ${csvUrl}`);
   let settings = null;
-  try { const s = await fetch(baseUrl + 'settings.json'); if (s.ok) settings = await s.json(); } catch (e) {}
+  try { const s = await get(baseUrl + 'settings.json'); if (s.ok) settings = await s.json(); } catch (e) {}
   const name = (settings && settings.studyInfo && settings.studyInfo.name) || decodeURIComponent(baseUrl.split('/').filter(Boolean).pop() || 'study');
   return buildStudy({ text: await res.text(), name, base: { type: 'url', url: baseUrl, csv: csvUrl, original: u }, settings });
 }
