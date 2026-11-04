@@ -2,6 +2,12 @@
 
 **Every option. One clear choice.**
 
+<p align="center">
+  <a href="assets/demo/demo.mp4"><img src="assets/demo/demo.gif" alt="Demo: OpenCode uses the Paramorph MCP server to shortlist five facade designs, and the Paramorph page filters and opens them live" width="100%"></a>
+</p>
+<p align="center"><sub>OpenCode + the Paramorph MCP server: <i>“minimise cooling, keep daylight above 55 %, shortlist 5 designs and show them to me.”</i><br>
+<a href="assets/demo/demo.mp4">Watch in HD (MP4)</a> · <a href="https://siamplify.github.io/paramorph/">Try it live</a> · <a href="#mcp-server-use-paramorph-from-any-ai-client">Set up the MCP server</a></sub></p>
+
 Paramorph is a free, open-source web app for exploring parametric design options. Load a CSV of design iterations, then narrow them down with sliders, compare them in charts and a gallery, open any design in 2D or 3D, and ask the AI agent of your choice which one wins.
 
 It runs entirely in your browser. Your data never leaves your computer unless you send it to an AI agent you set up.

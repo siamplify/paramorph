@@ -1,0 +1,15 @@
+.idea/scopes/scope_settings.xml
+.idea/workspace.xml
+.idea/DesignExplorer.iml
+.idea/encodings.xml
+*.xml
+index.html___jb_old___
+# Paramorph
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
+agent-bridge/agents.local.json
+
+# Original full-size screen recording (413 MB, over GitHub's 100 MB limit)
+demo-vid.gif
