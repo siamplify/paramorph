@@ -1,0 +1,28 @@
+{
+  "studyInfo": {
+    "name": "Wave Canopy",
+    "date": "2026"
+  },
+  "dimScales": {},
+  "dimTicks": {},
+  "dimMark": {
+    "Deflection [mm]": {
+      "value": "150",
+      "prefix": "L/200"
+    }
+  },
+  "objectives": {
+    "Steel [t]": {
+      "dir": "min",
+      "w": 1
+    },
+    "Deflection [mm]": {
+      "dir": "min",
+      "w": 1
+    },
+    "Shade [%]": {
+      "dir": "max",
+      "w": 1
+    }
+  }
+}

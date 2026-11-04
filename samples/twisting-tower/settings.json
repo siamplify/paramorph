@@ -1,0 +1,28 @@
+{
+  "studyInfo": {
+    "name": "Twisting Tower",
+    "date": "2026"
+  },
+  "dimScales": {},
+  "dimTicks": {},
+  "dimMark": {
+    "Floor efficiency [%]": {
+      "value": "80",
+      "prefix": "min"
+    }
+  },
+  "objectives": {
+    "GFA [m2]": {
+      "dir": "max",
+      "w": 1
+    },
+    "Wind load index": {
+      "dir": "min",
+      "w": 1
+    },
+    "Embodied carbon [kt]": {
+      "dir": "min",
+      "w": 1
+    }
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "port": 8765,
+  "timeoutSeconds": 300,
+  "allowOrigins": [
+    "http://localhost:*",
+    "http://127.0.0.1:*",
+    "https://*.github.io",
+    "null"
+  ],
+  "agents": {
+    "claude-code": {
+      "label": "Claude Code",
+      "command": "claude",
+      "args": ["-p", "--output-format", "text"],
+      "input": "stdin"
+    },
+    "opencode": {
+      "label": "OpenCode",
+      "command": "opencode",
+      "args": ["run", "-f", "{file}", "Evaluate the design data in the attached file. Follow its instructions exactly and answer in Markdown."],
+      "input": "file"
+    },
+    "codex": {
+      "label": "OpenAI Codex CLI",
+      "command": "codex",
+      "args": ["exec", "--skip-git-repo-check", "-"],
+      "input": "stdin"
+    },
+    "gemini-cli": {
+      "label": "Gemini CLI",
+      "command": "gemini",
+      "args": ["-p", "Evaluate the design data provided on stdin. Follow its instructions exactly and answer in Markdown."],
+      "input": "stdin"
+    },
+    "ollama": {
+      "label": "Ollama (llama3.1)",
+      "command": "ollama",
+      "args": ["run", "llama3.1"],
+      "input": "stdin"
+    },
+    "echo": {
+      "label": "Echo (test — returns the prompt)",
+      "command": "node",
+      "args": ["-e", "process.stdin.pipe(process.stdout)"],
+      "input": "stdin"
+    }
+  }
+}

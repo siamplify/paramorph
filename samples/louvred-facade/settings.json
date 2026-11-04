@@ -1,0 +1,28 @@
+{
+  "studyInfo": {
+    "name": "Louvred Facade",
+    "date": "2026"
+  },
+  "dimScales": {},
+  "dimTicks": {},
+  "dimMark": {
+    "Daylight autonomy [%]": {
+      "value": "55",
+      "prefix": "LEED"
+    }
+  },
+  "objectives": {
+    "Cooling [kWh/m2]": {
+      "dir": "min",
+      "w": 2
+    },
+    "Daylight autonomy [%]": {
+      "dir": "max",
+      "w": 1
+    },
+    "Glare [h/yr]": {
+      "dir": "min",
+      "w": 1
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "paramorph": {
+      "type": "local",
+      "command": ["node", "mcp/server.mjs"],
+      "enabled": true,
+      "timeout": 60000
+    }
+  }
+}

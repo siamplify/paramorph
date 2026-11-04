@@ -1,0 +1,15 @@
+{
+  "name": "paramorph",
+  "version": "1.0.0",
+  "description": "Open-source parametric design explorer. This package runs the Paramorph MCP server so AI clients (OpenCode, Claude Code, Claude Desktop, Cursor…) can analyse and drive a design study.",
+  "homepage": "https://siamplify.github.io/paramorph/",
+  "repository": { "type": "git", "url": "git+https://github.com/siamplify/paramorph.git" },
+  "bugs": { "url": "https://github.com/siamplify/paramorph/issues" },
+  "type": "module",
+  "bin": { "paramorph-mcp": "mcp/server.mjs" },
+  "files": ["mcp/server.mjs", "README.md", "license.txt"],
+  "engines": { "node": ">=18" },
+  "keywords": ["mcp", "model-context-protocol", "parametric-design", "design-space", "architecture", "grasshopper"],
+  "author": "Siam Rahman",
+  "license": "MIT"
+}
