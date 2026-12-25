@@ -7,7 +7,9 @@
    · Cell layers line up with the storeys, so stacked floor slabs never fuse
    · Self-weight, live load, wind (LES result or EN 1991-1-4 pressures), static seismic
    · Conjugate gradients with block-SSOR preconditioning (Eisenstat form), in a worker
-   Small displacements only: no buckling, cracking, connections or dynamics.
+   · Vibration modes (K φ = ω² M φ) and linear buckling (K φ = −λ K_σ φ) by
+     block-preconditioned conjugate gradients (LOBPCG)
+   Small displacements only: no cracking, connections, yielding or P-Δ iteration.
    © 2026 Siam Rahman · MIT License
    ========================================================================== */
 (function (DE) {
@@ -101,6 +103,9 @@
     return { F, tot };
   };
 
+  /** Nodal mass (kg) for vibration: self-weight plus a share of the live load (N/m²), EN 1998-1 §3.2.4. */
+  X.nodalMass = function (v, live) { const F = X.loads(v, { self: true, live }).F, M = new Float64Array(F.length / 3); for (let i = 0; i < M.length; i++) M[i] = -F[i * 3 + 2] / 9.80665; return M; };
+
   function kernel() {
     // element stiffness for E = 1 and cell size d, with stress recovery at the 8 corners
     function brick(nu, d) {
@@ -175,7 +180,8 @@
         it++; res = Math.sqrt(rr / r0); if (res < tol) break;
         if (Date.now() - t > 300) { t = Date.now(); self.postMessage({ type: 'progress', it, res, tol }); }
       }
-      bwd(x); for (let i = 0; i < nn; i++) { if (fixed[i]) continue; const o = i * 9, k = i * 3; u[k] = Ci[o] * x[k] + Ci[o + 3] * x[k + 1] + Ci[o + 6] * x[k + 2]; u[k + 1] = Ci[o + 4] * x[k + 1] + Ci[o + 7] * x[k + 2]; u[k + 2] = Ci[o + 8] * x[k + 2]; }
+      const unscale = (x, u) => { for (let i = 0; i < nn; i++) { if (fixed[i]) continue; const o = i * 9, k = i * 3; u[k] = Ci[o] * x[k] + Ci[o + 3] * x[k + 1] + Ci[o + 6] * x[k + 2]; u[k + 1] = Ci[o + 4] * x[k + 1] + Ci[o + 7] * x[k + 2]; u[k + 2] = Ci[o + 8] * x[k + 2]; } };
+      bwd(x); unscale(x, u);
       apply(u, q); { let a = 0, c = 0; for (let i = 0; i < n; i++) if (!fix[i]) { a += (b[i] - q[i]) ** 2; c += b[i] ** 2; } res = c ? Math.sqrt(a / c) : 0; } // true residual
       // reactions, stresses (material stress: true E at the 8 corners, worst value kept)
       const R = [0, 0, 0]; for (let i = 0; i < n; i++) if (fix[i]) R[i % 3] += q[i] - b[i];
@@ -186,8 +192,69 @@
         for (const S of B[kind[j]].S) { const s = [0, 0, 0, 0, 0, 0]; for (let a = 0; a < 6; a++) { let v = 0; for (let c = 0; c < 24; c++) v += (S0[a * 24 + c] * (1 - fl) + S[a * 24 + c] * fl) * ue[c]; s[a] = v * Em; } w = Math.max(w, 0.5 * ((s[0] - s[1]) ** 2 + (s[1] - s[2]) ** 2 + (s[2] - s[0]) ** 2) + 3 * (s[3] ** 2 + s[4] ** 2 + s[5] ** 2)); }
         vm[j] = Math.sqrt(w);
       }
+      /* ---------- vibration and buckling ----------
+         Both are N x = μ A x with the largest μ wanted: N = M gives μ = 1/ω², N = −K_σ gives μ = 1/λ. */
+      const scale = (b, r) => { for (let i = 0; i < nn; i++) { const o = i * 9, k = i * 3; if (fixed[i]) { r[k] = r[k + 1] = r[k + 2] = 0; continue; } const b0 = b[k], b1 = b[k + 1], b2 = b[k + 2]; r[k] = Ci[o] * b0; r[k + 1] = Ci[o + 3] * b0 + Ci[o + 4] * b1; r[k + 2] = Ci[o + 6] * b0 + Ci[o + 7] * b1 + Ci[o + 8] * b2; } };
+      const Ax = (x, y) => { y.set(x); for (let i = 0; i < nn; i++) { const p = i * 3, a = x[p], b = x[p + 1], c = x[p + 2]; let s0 = 0, s1 = 0, s2 = 0; for (let t = i * 13, e = t + 13; t < e; t++) { const k = col[t]; if (k < 0) continue; const o = t * 9, q = k * 3, u = x[q], v = x[q + 1], z = x[q + 2]; s0 += V[o] * u + V[o + 1] * v + V[o + 2] * z; s1 += V[o + 3] * u + V[o + 4] * v + V[o + 5] * z; s2 += V[o + 6] * u + V[o + 7] * v + V[o + 8] * z; y[q] += V[o] * a + V[o + 3] * b + V[o + 6] * c; y[q + 1] += V[o + 1] * a + V[o + 4] * b + V[o + 7] * c; y[q + 2] += V[o + 2] * a + V[o + 5] * b + V[o + 8] * c; } y[p] += s0; y[p + 1] += s1; y[p + 2] += s2; } };
+      const jacobi = (M) => { // symmetric eigenproblem, small dense
+        const n = M.length, A = M.map((r) => r.slice()), Q = M.map((_, i) => M.map((_, j) => (i === j ? 1 : 0)));
+        for (let s = 0; s < 40; s++) { let off = 0, dg = 0; for (let i = 0; i < n; i++) { dg += A[i][i] ** 2; for (let j = 0; j < i; j++) off += A[i][j] ** 2; } if (off <= 1e-26 * dg) break;
+          for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { if (Math.abs(A[i][j]) < 1e-300) continue; const th = (A[j][j] - A[i][i]) / (2 * A[i][j]), t = Math.sign(th || 1) / (Math.abs(th) + Math.sqrt(th * th + 1)), c = 1 / Math.sqrt(t * t + 1), s = t * c;
+            for (let k = 0; k < n; k++) { const a = A[k][i], b = A[k][j]; A[k][i] = c * a - s * b; A[k][j] = s * a + c * b; } for (let k = 0; k < n; k++) { const a = A[i][k], b = A[j][k]; A[i][k] = c * a - s * b; A[j][k] = s * a + c * b; const q0 = Q[k][i], q1 = Q[k][j]; Q[k][i] = c * q0 - s * q1; Q[k][j] = s * q0 + c * q1; } } }
+        return { w: A.map((r, i) => r[i]), Q };
+      };
+      const dot = (a, b) => { let s = 0; for (let i = 0; i < n; i++) s += a[i] * b[i]; return s; };
+      const lobpcg = (N, X, want, stage) => {
+        const m = X.length, vec = () => new Float64Array(n), mk = (x) => { const a = vec(), c = vec(); Ax(x, a); N(x, c); return [x, a, c]; };
+        let S = X.map(mk), P = [], mu = [], it = 0, err = 1; const maxIt = 900;
+        const ritz = (B) => {
+          const k = B.length, d = B.map((v) => 1 / Math.sqrt(Math.max(1e-300, dot(v[0], v[1])))), GA = B.map(() => new Array(k)), GN = B.map(() => new Array(k));
+          for (let i = 0; i < k; i++) for (let j = 0; j <= i; j++) { GA[i][j] = GA[j][i] = dot(B[i][0], B[j][1]) * d[i] * d[j]; GN[i][j] = GN[j][i] = dot(B[i][0], B[j][2]) * d[i] * d[j]; }
+          const e = jacobi(GA), keep = e.w.map((w, i) => i).filter((i) => e.w[i] > 1e-8), T = keep.map((i) => e.Q.map((r) => r[i] / Math.sqrt(e.w[i]))); // drop dependent directions
+          const H = T.map((a) => { const t = GN.map((r) => r.reduce((s, v, j) => s + v * a[j], 0)); return T.map((b) => b.reduce((s, v, j) => s + v * t[j], 0)); });
+          const f = jacobi(H.map((r, i) => r.map((v, j) => (v + H[j][i]) / 2))), ord = f.w.map((_, i) => i).sort((a, b) => f.w[b] - f.w[a]).slice(0, m);
+          return { mu: ord.map((i) => f.w[i]), C: ord.map((i) => B.map((_, r) => d[r] * T.reduce((s, t, q) => s + t[r] * f.Q[q][i], 0))) };
+        };
+        const comb = (B, c, from) => { const o = [vec(), vec(), vec()]; for (let r = from; r < B.length; r++) { const k = c[r]; for (let a = 0; a < 3; a++) { const O = o[a], I = B[r][a]; for (let i = 0; i < n; i++) O[i] += k * I[i]; } } return o; };
+        let z = ritz(S); { const B = S; S = z.C.map((c) => comb(B, c, 0)); mu = z.mu; }
+        for (; it < maxIt; it++) {
+          const R = []; err = 0;
+          for (let j = 0; j < S.length; j++) { const r = vec(), [x, a, c] = S[j]; for (let i = 0; i < n; i++) r[i] = c[i] - mu[j] * a[i]; const r0 = r.slice(); fwd(r); bwd(r); if (j < want) err = Math.max(err, Math.sqrt(Math.abs(dot(r0, r))) / Math.abs(mu[j] || 1e-300)); R.push(mk(r)); }
+          if (err < 6e-3 && it > 3) break;
+          const B = [...S, ...R, ...P]; z = ritz(B); P = z.C.map((c) => comb(B, c, S.length)); const m0 = S.length; S = z.C.map((c, j) => { const o = comb(B.slice(0, m0), c, 0); for (let a = 0; a < 3; a++) for (let i = 0; i < n; i++) o[a][i] += P[j][a][i]; return o; }); mu = z.mu;
+          if (Date.now() - t > 400) { t = Date.now(); self.postMessage({ type: 'progress', stage, it, err }); }
+        }
+        return { mu, X: S.map((s) => s[0]), err, it };
+      };
+      const grid = (x) => { const u = new Float64Array(n); unscale(x, u); const G = new Float32Array((nx + 1) * (ny + 1) * (nz + 1) * 3); let mx = 0; for (let i = 0; i < nn; i++) mx = Math.max(mx, Math.hypot(u[i * 3], u[i * 3 + 1], u[i * 3 + 2])); nodes.forEach((k, i) => { for (let d = 0; d < 3; d++) G[k * 3 + d] = u[i * 3 + d] / (mx || 1); }); return { G, u }; };
+      let modes = null, buckling = null; const p1 = new Float64Array(n), p2 = new Float64Array(n); let start = null;
+      if (m.M) {
+        const mass = new Float64Array(nn); let total = 0; nodes.forEach((k, i) => { if (!fixed[i]) { mass[i] = m.M[k]; total += mass[i]; } });
+        const N = (x, y) => { p1.fill(0); unscale(x, p1); for (let i = 0; i < nn; i++) for (let d = 0; d < 3; d++) p1[i * 3 + d] *= mass[i]; scale(p1, y); };
+        let sd = 7; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647 - 0.5, X0 = Array.from({ length: 5 }, () => new Float64Array(n));
+        nodes.forEach((k, i) => { if (fixed[i]) return; const z = (k % SY) / nz, y = ((k / SY) | 0) % (ny + 1) - ny / 2, x = ((k / SX) | 0) - nx / 2, w = mass[i] * z * (1 + z), q = i * 3; X0[0][q] = w; X0[1][q + 1] = w; X0[2][q] = -w * y; X0[2][q + 1] = w * x; X0[3][q + 2] = mass[i]; for (let d = 0; d < 3; d++) X0[4][q + d] = mass[i] * rnd(); });
+        X0.forEach((v) => { scale(v, p2); fwd(p2); bwd(p2); v.set(p2); });
+        const e = lobpcg(N, X0, 3, 'modes');
+        modes = e.mu.slice(0, 3).map((mu, j) => { const { G, u } = grid(e.X[j]); const s = [0, 0, 0]; let mm = 0; for (let i = 0; i < nn; i++) for (let d = 0; d < 3; d++) { s[d] += mass[i] * u[i * 3 + d]; mm += mass[i] * u[i * 3 + d] ** 2; } return { f: 1 / (2 * Math.PI * Math.sqrt(mu)), U: G, part: s.map((v) => v * v / mm / total) }; });
+        modes.err = e.err; start = e.X;
+      }
+      if (m.buckling) {
+        // geometric stiffness: ∫ ∇Na·σ·∇Nb with the membrane stress resultant of every cell
+        const gp = 0.5 / Math.sqrt(3), T = Array.from({ length: 6 }, () => new Float64Array(64)), dd = m.d, w8 = dd[0] * dd[1] * dd[2] / 8, pr = [[0, 0], [1, 1], [2, 2], [0, 1], [1, 2], [0, 2]];
+        for (let q = 0; q < 8; q++) { const g = []; for (let k = 0; k < 8; k++) { const s = [k & 1 ? 1 : -1, k & 2 ? 1 : -1, k & 4 ? 1 : -1], e = s.map((v, i) => 0.5 + v * (q & (1 << i) ? gp : -gp)); g.push([s[0] * e[1] * e[2] / dd[0], e[0] * s[1] * e[2] / dd[1], e[0] * e[1] * s[2] / dd[2]]); }
+          pr.forEach(([a, b], c) => { for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) T[c][i * 8 + j] += w8 * (a === b ? g[i][a] * g[j][a] : g[i][a] * g[j][b] + g[i][b] * g[j][a]); }); }
+        const sg = new Float64Array(E * 6); for (let j = 0; j < E; j++) { gather(u, j); const S0 = B[kind[j]].S0; for (let a = 0; a < 6; a++) { let v = 0; for (let c = 0; c < 24; c++) v += S0[a * 24 + c] * ue[c]; sg[j * 6 + a] = v * sc[j]; } }
+        const kg = new Float64Array(64), N = (x, y) => {
+          p1.fill(0); unscale(x, p1); p2.fill(0);
+          for (let j = 0; j < E; j++) { const s = j * 6; for (let i = 0; i < 64; i++) kg[i] = sg[s] * T[0][i] + sg[s + 1] * T[1][i] + sg[s + 2] * T[2][i] + sg[s + 3] * T[3][i] + sg[s + 4] * T[4][i] + sg[s + 5] * T[5][i];
+            gather(p1, j); for (let a = 0; a < 8; a++) { const q = con[j * 8 + a] * 3; for (let c = 0; c < 8; c++) { const v = kg[a * 8 + c]; p2[q] -= v * ue[c * 3]; p2[q + 1] -= v * ue[c * 3 + 1]; p2[q + 2] -= v * ue[c * 3 + 2]; } } }
+          scale(p2, y);
+        };
+        let sd = 11; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647 - 0.5, X0 = [...(start || []).slice(0, 3).map((v) => v.slice())]; while (X0.length < 5) { const v = new Float64Array(n); for (let i = 0; i < n; i++) if (!fix[i]) v[i] = rnd(); fwd(v); bwd(v); X0.push(v); }
+        const e = lobpcg(N, X0, 1, 'buckling'); buckling = { factor: e.mu[0] > 0 ? 1 / e.mu[0] : Infinity, U: grid(e.X[0]).G, err: e.err };
+      }
       const U = new Float32Array((nx + 1) * (ny + 1) * (nz + 1) * 3); nodes.forEach((k, i) => { for (let d = 0; d < 3; d++) U[k * 3 + d] = u[i * 3 + d]; });
-      self.postMessage({ type: 'done', it, res, U, vm, el: Int32Array.from(el), R, energy, dof: n, ok: res < 1e-3 }, [U.buffer, vm.buffer]);
+      self.postMessage({ type: 'done', it, res, U, vm, el: Int32Array.from(el), R, energy, modes, buckling, dof: n, ok: res < 1e-3 }, [U.buffer, vm.buffer]);
     };
   }
   X.kernelSource = '(' + kernel.toString() + ')()';
@@ -197,7 +264,7 @@
     const end = () => { w.terminate(); if (url) URL.revokeObjectURL(url); };
     w.onerror = (e) => { end(); cb.error(e.message || 'Worker error'); };
     w.onmessage = (e) => { const m = e.data; if (m.type === 'progress') cb.progress && cb.progress(m); else { end(); cb.done(m); } };
-    w.postMessage({ nx: v.nx, ny: v.ny, nz: v.nz, d: v.d, mat: v.mat, bend: v.bend, stiff: v.stiff, F, tol: opt.tol, mats: v.parts.map((p) => { const M = X.MATERIALS[p.mat]; return { E: M.E, nu: M.nu }; }) });
+    w.postMessage({ nx: v.nx, ny: v.ny, nz: v.nz, d: v.d, M: opt.M || null, buckling: !!opt.buckling, mat: v.mat, bend: v.bend, stiff: v.stiff, F, tol: opt.tol, mats: v.parts.map((p) => { const M = X.MATERIALS[p.mat]; return { E: M.E, nu: M.nu }; }) });
     return { stop: end };
   };
 })(window.DE = window.DE || {});

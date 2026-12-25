@@ -6,6 +6,7 @@
    · Synthetic inflow turbulence from random Fourier modes, von Karman spectrum
    · Rough-ground log-law wall model, half-way bounce-back on buildings
    · Loads by momentum exchange on every solid link
+   · Runs on the processor (here) or the graphics card (wind-gpu.js)
    The domain is cut into slabs along the wind; each slab runs in its own worker.
    © 2026 Siam Rahman · MIT License
    ========================================================================== */
@@ -66,6 +67,24 @@
       frontal: frontal * h * h, blockage: frontal / (ny * nz), solid, cross: Math.round(Math.min(B, H) / h), base: [b.lo[0] + D / 2, b.lo[1] + B / 2] };
   };
 
+  /** Random Fourier modes for the inflow. mc, ms: σ-weighted plane averages, so the net mass flux can stay constant. */
+  W.turbulence = function (ny, nz, turb, sigma) {
+    let s = 12345; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    const M = 36, L = turb.L, kmin = 0.6 / L, kmax = Math.PI / 2.5, modes = []; let e = 0;
+    for (let n = 0; n < M; n++) {
+      const k = kmin * Math.pow(kmax / kmin, (n + rnd()) / M), dk = k * Math.log(kmax / kmin) / M;
+      const kl = k * L, E = Math.pow(kl, 4) / Math.pow(1 + kl * kl, 17 / 6) * dk; // von Karman energy spectrum
+      const c = 2 * rnd() - 1, ph = 2 * Math.PI * rnd(), r = Math.sqrt(1 - c * c), d = [r * Math.cos(ph), r * Math.sin(ph), c];
+      const a = 2 * Math.PI * rnd(), t = Math.abs(d[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+      let p = [d[1] * t[2] - d[2] * t[1], d[2] * t[0] - d[0] * t[2], d[0] * t[1] - d[1] * t[0]]; const pl = Math.hypot(...p); p = p.map((v) => v / pl);
+      const q = [d[1] * p[2] - d[2] * p[1], d[2] * p[0] - d[0] * p[2], d[0] * p[1] - d[1] * p[0]];
+      modes.push({ kx: d[0] * k, ky: d[1] * k, kz: d[2] * k, a: [0, 1, 2].map((i) => p[i] * Math.cos(a) + q[i] * Math.sin(a)), E, ph: 2 * Math.PI * rnd() }); e += E;
+    }
+    const v = [0, 0, 0]; modes.forEach((n) => { n.A = Math.sqrt(n.E / e); n.a.forEach((x, i) => { v[i] += 0.5 * (x * n.A) ** 2; }); });
+    modes.forEach((n) => { n.mc = 0; n.ms = 0; for (let y = 0; y < ny; y++) for (let z = 0; z < nz; z++) { const p = n.ky * y + n.kz * z + n.ph; n.mc += sigma[z] * Math.cos(p); n.ms += sigma[z] * Math.sin(p); } n.mc /= ny * nz; n.ms /= ny * nz; });
+    return { modes, k: [1, 0.78, 0.55].map((r, i) => r / Math.sqrt(v[i])), Uc: turb.Uc };
+  };
+
   /* ---------------- solver kernel (runs in a worker) ---------------- */
   function kernel() {
     const w0 = 1 / 3, w1 = 1 / 18, w2 = 1 / 36;
@@ -122,21 +141,11 @@
 
     /* synthetic turbulence: u'(x,t) = Σ a_n cos(k_n·x + φ_n), a_n ⟂ k_n, frozen flow convected with Uc */
     let T = null;
+    const makeTurbulence = TURBULENCE_SOURCE;
     function initTurb(m) {
-      let s = 12345; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
-      const M = 36, L = m.turb.L, kmin = 0.6 / L, kmax = Math.PI / 2.5, modes = []; let e = 0;
-      for (let n = 0; n < M; n++) {
-        const k = kmin * Math.pow(kmax / kmin, (n + rnd()) / M), dk = k * Math.log(kmax / kmin) / M;
-        const kl = k * L, E = Math.pow(kl, 4) / Math.pow(1 + kl * kl, 17 / 6) * dk; // von Karman energy spectrum
-        const c = 2 * rnd() - 1, ph = 2 * Math.PI * rnd(), r = Math.sqrt(1 - c * c), d = [r * Math.cos(ph), r * Math.sin(ph), c];
-        const a = 2 * Math.PI * rnd(), t = Math.abs(d[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
-        let p = [d[1] * t[2] - d[2] * t[1], d[2] * t[0] - d[0] * t[2], d[0] * t[1] - d[1] * t[0]]; const pl = Math.hypot(...p); p = p.map((v) => v / pl);
-        const q = [d[1] * p[2] - d[2] * p[1], d[2] * p[0] - d[0] * p[2], d[0] * p[1] - d[1] * p[0]];
-        modes.push({ kx: d[0] * k, ky: d[1] * k, kz: d[2] * k, a: [0, 1, 2].map((i) => p[i] * Math.cos(a) + q[i] * Math.sin(a)), E, ph: 2 * Math.PI * rnd() }); e += E;
-      }
-      const var1 = [0, 0, 0]; modes.forEach((n) => { n.A = Math.sqrt(n.E / e); n.a.forEach((v, i) => { var1[i] += 0.5 * (v * n.A) ** 2; }); });
-      const C = modes.map((n) => { const c = new Float32Array(ny * nz), z = new Float32Array(ny * nz); for (let y = 0; y < ny; y++) for (let k = 0; k < nz; k++) { const p = n.ky * y + n.kz * k + n.ph; c[y * nz + k] = Math.cos(p); z[y * nz + k] = Math.sin(p); } return [c, z]; });
-      T = { modes, C, u: [0, 1, 2].map(() => new Float32Array(ny * nz)), norm: var1.map((v) => 1 / Math.sqrt(v)), sig: m.turb.sigma, ratio: [1, 0.78, 0.55], Uc: m.turb.Uc };
+      const t = makeTurbulence(ny, nz, m.turb, m.turb.sigma);
+      const C = t.modes.map((n) => { const c = new Float32Array(ny * nz), z = new Float32Array(ny * nz); for (let y = 0; y < ny; y++) for (let k = 0; k < nz; k++) { const p = n.ky * y + n.kz * k + n.ph; c[y * nz + k] = Math.cos(p); z[y * nz + k] = Math.sin(p); } return [c, z]; });
+      T = { ...t, C, u: [0, 1, 2].map(() => new Float32Array(ny * nz)), sig: m.turb.sigma };
     }
     function updateTurb() {
       const n = ny * nz;
@@ -147,7 +156,7 @@
         for (let i = 0; i < n; i++) { const v = C[i] * cw - S[i] * sw; A[i] += a0 * v; B[i] += a1 * v; D[i] += a2 * v; }
       });
       for (let d = 0; d < 3; d++) {
-        const A = T.u[d], k = T.norm[d] * T.ratio[d]; let mean = 0;
+        const A = T.u[d], k = T.k[d]; let mean = 0;
         for (let i = 0; i < n; i++) { A[i] *= k * T.sig[i % nz]; mean += A[i]; }
         if (d === 0) { mean /= n; for (let i = 0; i < n; i++) A[i] -= mean; } // no net mass-flux pulsation
       }
@@ -296,7 +305,7 @@
       if (!P.left && !P.right) self._tick(); else if ((!P.left || fromL.length) && (!P.right || fromR.length)) self._tick();
     }
   }
-  W.kernelSource = '(' + kernel.toString() + ')()';
+  W.kernelSource = ('(' + kernel.toString() + ')()').replace('TURBULENCE_SOURCE', () => W.turbulence.toString());
 
   let blobUrl = null;
   W.makeWorker = function () {
@@ -319,8 +328,10 @@
     const qA = 0.5 * UH * UH * (dom.frontal / (h * h)); // lattice force that means Cd = 1
     const series = [], loads = new Map(), fields = [], snaps = new Map(); let finished = 0, dead = false;
     const layer = ny * nz, t0 = Date.now();
-    const kill = () => { dead = true; workers.forEach((w) => { try { w.terminate(); } catch (e) {} }); };
+    let gpu = null, device = null; const kill = () => { dead = true; if (gpu) gpu.stop(); workers.forEach((w) => { try { w.terminate(); } catch (e) {} }); };
     const assemble = (list, n) => Array.from({ length: n }, (_, c) => { const a = new Float32Array(nx * layer); list.forEach((fl, i) => a.set(fl[c], cut[i] * layer)); return a; });
+    const report = (st, F, live) => { const cd = F.map((v) => v / qA); series.push([st, cd[0], cd[1]]); cb.progress && cb.progress({ frac: st / steps, step: st, steps, averaging: st > spin, cd: cd[0], live, UH, elapsed: (Date.now() - t0) / 1000 }); };
+    const tau0 = 0.5 + 3 * 2e-5, Cs = 0.14, bx = dom.base[0] / h, by = dom.base[1] / h, turb = opt.turbulence === false ? null : { sigma, L: Math.max(3, Math.min(W.Lt(H, T) / h, nz * 0.6)), Uc: UH };
     const onmsg = (m) => {
       if (dead) return;
       if (m.type === 'progress') {
@@ -328,25 +339,29 @@
         if (m.bad) { kill(); cb.error('The flow solution became unstable. Try a finer mesh.'); return; }
         if (m.field) { const s = snaps.get(m.step) || []; s[m.id] = m.field; snaps.set(m.step, s); }
         if (e.n === nW) {
-          loads.delete(m.step); const cd = e.F.map((v) => v / qA); series.push([m.step, cd[0], cd[1]]);
+          loads.delete(m.step);
           const s = snaps.get(m.step); let live = null; if (s) { live = assemble(s, 4); snaps.delete(m.step); }
-          cb.progress && cb.progress({ frac: m.step / steps, step: m.step, steps, averaging: m.step > spin, cd: cd[0], live, UH, elapsed: (Date.now() - t0) / 1000 });
+          report(m.step, e.F, live);
         }
       }
       if (m.type === 'done') { fields[m.id] = m; if (++finished === nW) { kill(); cb.done(post()); } }
     };
-    for (let i = 0; i < nW; i++) {
+    if (opt.gpu) {
+      gpu = W.gpuRun(dom, { profile, sigma, steps, spin, snap, gcoef, tau0, Cs, bx, by, turb, sponge: (x) => { const s = (x + 1 - 0.92 * nx) / (0.08 * nx); return s > 0 ? 0.25 * s * s : 0; } }, {
+        progress: (st, F, live) => { if (!dead) report(st, F, live); }, error: (e) => { if (!dead) { kill(); cb.error(e); } },
+        done: (fl, L, name) => { if (dead) return; device = name; dead = true; cb.done(post(fl, L)); }
+      });
+    } else for (let i = 0; i < nW; i++) {
       const w = (opt.makeWorker || W.makeWorker)(); workers.push(w);
       w.onmessage = (e) => onmsg(e.data); w.onerror = (e) => { if (!dead) { kill(); cb.error(e.message || 'Worker error'); } };
       const a = cut[i], n = cut[i + 1] - a, solid = new Uint8Array((n + 2) * layer);
       for (let x = 0; x < n + 2; x++) { const gx = a + x - 1; if (gx >= 0 && gx < nx) solid.set(dom.cells.subarray(gx * layer, (gx + 1) * layer), x * layer); }
       const left = i ? ports[i - 1].port2 : null, right = i < nW - 1 ? ports[i].port1 : null;
       w.postMessage({ type: 'init', id: i, nx: n, ny, nz, NX: nx, x0: a, solid, profile, first: i === 0, left, right, steps, spin, every, snap, gcoef,
-        tau0: 0.5 + 3 * 2e-5, Cs: 0.14, bx: dom.base[0] / h, by: dom.base[1] / h,
-        turb: opt.turbulence === false ? null : { sigma, L: Math.max(3, Math.min(W.Lt(H, T) / h, nz * 0.6)), Uc: UH } }, [left, right].filter(Boolean));
+        tau0, Cs, bx, by, turb }, [left, right].filter(Boolean));
     }
-    function post() {
-      const [u, v, w, p, uu] = assemble(fields.map((m) => m.field), 5), n = nx * layer, q = 0.5 * UH * UH;
+    function post(gf, gl) {
+      const [u, v, w, p, uu] = gf || assemble(fields.map((m) => m.field), 5), n = nx * layer, q = 0.5 * UH * UH;
       // reference static pressure: undisturbed air upstream, above the building
       let pr = 0, np = 0; const xr = Math.round(0.45 * (dom.base[0] - dom.D / 2) / h);
       for (let y = 0; y < ny; y++) for (let z = Math.floor(nz * 0.75); z < nz; z++) { pr += p[(xr * ny + y) * nz + z]; np++; }
@@ -355,14 +370,18 @@
       const speed = new Float32Array(n), sd = new Float32Array(n);
       for (let i = 0; i < n; i++) { const s = u[i] * u[i] + v[i] * v[i] + w[i] * w[i]; speed[i] = Math.sqrt(s) / UH; sd[i] = Math.sqrt(Math.max(0, uu[i] - s)) / UH; u[i] /= UH; v[i] /= UH; w[i] /= UH; }
       let uApproach = 0; { const k = Math.min(nz - 1, Math.floor(H / h)); for (let y = 0; y < ny; y++) uApproach += u[(xr * ny + y) * nz + k] / ny; }
-      const L = new Float64Array(nz * 3 + 1); fields.forEach((m) => m.load.forEach((x, i) => { L[i] += x; }));
+      const L = new Float64Array(nz * 3 + 1); if (gl) L.set(gl); else fields.forEach((m) => m.load.forEach((x, i) => { L[i] += x; }));
       // coefficients: force / (q_H A), moment / (q_H A H); q_H uses the mean speed at roof height
       const layers = []; let F = [0, 0, 0], M = [0, 0];
       for (let k = 0; k < nz; k++) { const f3 = [0, 1, 2].map((d) => L[k * 3 + d] / qA), z = (k + 0.5) * h; layers.push([z, f3[0], f3[1]]); f3.forEach((x, d) => { F[d] += x; }); M[0] += f3[0] * z / H; M[1] += f3[1] * z / H; }
       const S = series.filter((s) => s[0] > spin), half = S.length >> 1, mean = (a) => a.reduce((x, s) => x + s[1], 0) / (a.length || 1);
       const m1 = mean(S.slice(0, half)), m2 = mean(S.slice(half)), mAll = mean(S), rms = Math.sqrt(S.reduce((x, s) => x + (s[1] - mAll) ** 2, 0) / (S.length || 1));
-      return { u, v, w, cp, speed, sd, Cf: F, Cm: M, Ct: L[nz * 3] * h / (qA * H), layers, series, spin, steps, drift: Math.abs(m1 - m2) / (Math.abs(mAll) || 1), rmsCd: rms, crH, uApproach, IvH: W.Iv(H, T), terrain: opt.terrain, dir: opt.dir, elapsed: (Date.now() - t0) / 1000,
-        dtOverH: h * UH, profile: Array.from(profile, (x) => x / UH), workers: nW };
+      // Maskell (1963) blockage correction: q_c/q = 1 + 5/2 · Cd · S/C. The base-pressure form keeps stagnation at 1.
+      const qr = Math.min(1.35, 1 + 2.5 * Math.hypot(F[0], F[1]) * dom.blockage), z1c = (a) => a.map((x) => x / qr);
+      for (let i = 0; i < n; i++) cp[i] = 1 - (1 - cp[i]) / qr;
+      F = z1c(F); M = z1c(M); layers.forEach((l) => { l[1] /= qr; l[2] /= qr; }); series.forEach((x) => { x[1] /= qr; x[2] /= qr; });
+      return { blockCorr: qr, u, v, w, cp, speed, sd, Cf: F, Cm: M, Ct: L[nz * 3] * h / (qA * H) / qr, layers, series, spin, steps, drift: Math.abs(m1 - m2) / (Math.abs(mAll) || 1), rmsCd: rms / qr, crH, uApproach, IvH: W.Iv(H, T), terrain: opt.terrain, dir: opt.dir, elapsed: (Date.now() - t0) / 1000,
+        dtOverH: h * UH, profile: Array.from(profile, (x) => x / UH), workers: nW, device: device || `${nW} processor thread${nW > 1 ? 's' : ''}` };
     }
     return { stop() { kill(); }, steps };
   };

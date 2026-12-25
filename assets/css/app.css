@@ -762,11 +762,25 @@ body.is-lab [data-needs-data] { display: none !important; }
 .lab__spark rect { fill: var(--fill); }
 .lab__spark path { fill: none; stroke: var(--text); stroke-width: 1.2; }
 .lab__spark line { stroke: var(--accent); stroke-width: 1.5; }
-.lab__runs { display: grid; margin-bottom: 12px; }
-.lab__runs > div { padding: 7px 0; border-bottom: 1px solid var(--sep); font-size: 12px; }
+.lab__runs { display: grid; margin-bottom: 12px; border-top: 1px solid var(--sep); }
+.lab__runs > div { display: flex; border-bottom: 1px solid var(--sep); }
+.lab__runs [data-run] { flex: 1; min-width: 0; display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px; padding: 8px 0; border: 0; background: none; text-align: left; cursor: pointer; font-size: 12px; line-height: 1.35; color: var(--text); }
+.lab__runs img, .lab__runs i { width: 64px; height: 40px; object-fit: cover; background: var(--frame); }
 .lab__runs b { display: block; font-weight: 500; }
-.lab__runs span { display: block; color: var(--text-2); }
-.lab__runs em { display: block; font-style: normal; font-family: var(--mono); font-size: 10.5px; color: var(--text-3); }
+.lab__runs small { display: block; font-size: 11.5px; color: var(--text-2); }
+.lab__runs em { display: block; font-style: normal; font-family: var(--mono); font-size: 10px; color: var(--text-3); }
+.lab__runs [data-run]:hover b, .lab__runs .is-on b { color: var(--accent); }
+.lab__x { width: 26px; border: 0; background: none; color: var(--text-3); cursor: pointer; font-size: 16px; }
+.lab__x:hover { color: var(--danger); }
+.lab__rep .btn { width: 100%; }
+.lab__polar { width: 100%; max-width: 240px; display: block; margin: 0 auto; }
+.lab__polar circle { fill: none; stroke: var(--sep); }
+.lab__polar path { fill: var(--text); cursor: pointer; }
+.lab__polar path:hover { fill: var(--text-3); }
+.lab__polar path.is-on { fill: var(--accent); }
+.lab__polar polygon { fill: none; stroke: var(--accent); stroke-width: 1.6; pointer-events: none; }
+.lab__polar text { font-family: var(--mono); font-size: 9px; fill: var(--text-2); text-anchor: middle; }
+.lab__out .hint + .lab__kpis, .lab__bars + .lab__flags { margin-top: 14px; }
 
 @media (max-width: 1180px) {
   .lab { grid-template-columns: 290px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: auto; }

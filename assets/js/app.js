@@ -22,6 +22,12 @@
     clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, ms);
   }
   DE.toast = toast;
+  /** Copies text; falls back to a hidden field where the clipboard API is blocked. */
+  async function copy(text, msg) {
+    try { await navigator.clipboard.writeText(text); return toast(msg); } catch (e) { /* blocked or not a secure page */ }
+    const host = $('dialog[open]') || document.body, t = document.createElement('textarea'); t.value = text; t.style.cssText = 'position:fixed;opacity:0'; host.appendChild(t); t.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch (e) {} t.remove(); toast(ok ? msg : 'This browser blocked copying. Select the text and copy it by hand.');
+  }
   const busy = (on) => { $('#loading').hidden = !on; };
   const isMobile = () => window.matchMedia('(max-width: 960px)').matches;
 
@@ -612,7 +618,7 @@
           renderGallery(true);
           toast('AI scores applied.');
         }
-        if (act === 'copy') navigator.clipboard?.writeText(out).then(() => toast('Copied.'));
+        if (act === 'copy') copy(out, 'Copied.');
         if (act === 'md') DE.download('paramorph-evaluation.md', out, 'text/markdown');
       });
     } catch (e) {
@@ -898,7 +904,7 @@
     $('#detail-copy').addEventListener('click', () => {
       const r = S.byId.get(S.selected);
       const txt = designLabel(r.id) + '\n' + S.dims.map((d) => `${d.key}\t${r.values[d.key]}`).join('\n');
-      navigator.clipboard?.writeText(txt).then(() => toast('Values copied.'));
+      copy(txt, 'Values copied.');
     });
 
     // AI
@@ -1000,7 +1006,7 @@
     });
     $('#share-body').addEventListener('click', (e) => {
       const b = e.target.closest('[data-copy]'); if (!b) return;
-      const i = $(b.dataset.copy); i.select(); navigator.clipboard?.writeText(i.value).then(() => toast('Copied.'));
+      const i = $(b.dataset.copy); i.select(); copy(i.value, 'Copied.');
     });
 
     // keyboard
@@ -1059,9 +1065,10 @@
     if (q.get('theme') === 'dark' || q.get('theme') === 'light') setTheme(q.get('theme'));
     let data = q.get('data');
     if (!data && q.get('ID')) { try { data = atob(q.get('ID')); } catch (e) {} } // older base64 share links
-    if (data) guard(() => DE.loadFromUrl(data));
-    else if (q.get('sample')) loadSample(Math.max(0, Math.min(SAMPLES.length - 1, (+q.get('sample') || 1) - 1)));
-    else if (q.get('lab')) DE.lab.open(q.get('lab'));
+    const lab = q.get('lab'), openLab = (ok) => { if (ok && lab) DE.lab.open(lab); };
+    if (data) guard(() => DE.loadFromUrl(data)).then(openLab);
+    else if (q.get('sample')) loadSample(Math.max(0, Math.min(SAMPLES.length - 1, (+q.get('sample') || 1) - 1))).then(openLab);
+    else if (lab) DE.lab.open(lab);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })(window.DE);

@@ -6,7 +6,7 @@ const cube = G.boxPart('cube', [[0, 0, 0, 6, 6, H]]);
 const dom = W.prepare(cube.tris, { dir: 270, cells, domain: +process.argv[6] || 1 });
 console.log(`grid ${dom.nx}x${dom.ny}x${dom.nz}, h ${dom.h.toFixed(3)} m, ${dom.cross} cells across, blockage ${(dom.blockage * 100).toFixed(1)} %`);
 const t0 = Date.now();
-W.run(dom, { terrain, dir: 270, turbulence: turb, workers: 2, makeWorker: makeWorker(W.kernelSource) }, {
+W.run(dom, { terrain, dir: 270, turbulence: turb, average: +process.argv[7] || 3, workers: 2, makeWorker: makeWorker(W.kernelSource) }, {
   error: (e) => { console.error('ERROR', e); process.exit(1); },
   done: (r) => {
     const s = (Date.now() - t0) / 1000, { nx, ny, nz, h } = dom;
