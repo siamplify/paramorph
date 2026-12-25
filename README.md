@@ -20,6 +20,7 @@ It runs entirely in your browser. Your data never leaves your computer unless yo
 2. [Quick start](#quick-start)
 3. [Preparing your data](#preparing-your-data)
 4. [Using the interface](#using-the-interface)
+   - [Simulations](#simulations)
 5. [AI evaluation](#ai-evaluation)
 6. [Adding your own AI agents](#adding-your-own-ai-agents)
 7. [MCP server (use Paramorph from any AI client)](#mcp-server-use-paramorph-from-any-ai-client)
@@ -43,6 +44,9 @@ It runs entirely in your browser. Your data never leaves your computer unless yo
 | **Gallery and table** | Sortable cards with images, or a sortable data table. Hover to highlight a design on every chart. |
 | **Design detail** | Large image, an interactive 3D model (Spectacles / three.js JSON), every input and output on a range bar, and a 1–5 star rating. |
 | **Keep / Exclude / Undo** | Narrow the study step by step, and step back. |
+| **Wind simulation** | Large-eddy simulation (lattice Boltzmann) of the wind around any model, with adjustable direction, speed, terrain and air. Gives forces, surface pressure, speed-up and comfort. See [Simulations](#simulations). |
+| **Solar radiation** | Radiation, sun hours and sky view on every surface, for any place and period, from a clear-sky model or an EPW weather file. |
+| **Structural simulation** | Finite-element displacement, stress and reactions under self-weight, live, wind and seismic load. The wind load can come straight from the wind simulation. |
 | **AI Evaluate** | A built-in offline analyst, or any LLM / coding agent you add: Claude, OpenAI-compatible APIs, Gemini, Ollama, OpenCode, Claude Code, Codex CLI, Gemini CLI or your own webhook. |
 | **Calm, technical design** | Warm paper and ink with a single signal-orange accent, hairline rules and Geist / Geist Mono type. Live readouts and numbered sections give it an instrument feel. A filter sidebar sits beside two numbered sections, *01 Design space* and *02 Designs*. Light / dark follows your system by default. |
 | **Responsive** | On phones the filters slide in as a drawer and the panels open full screen. |
@@ -138,6 +142,45 @@ Grasshopper users can generate these files with the *Colibri* components of [TT 
 * **Settings.** Set the study name, axis ranges, tick counts and target marks (for example a code requirement). Export them as `settings.json` and put that file next to `data.csv` so they load automatically.
 
 Ratings, objectives, view mode, theme and agents are remembered in your browser (`localStorage`).
+
+---
+
+## Simulations
+
+The home page has three buttons: **Wind simulation**, **Solar radiation analysis** and **Structural simulation**. You can also open a design and click **Simulate**. Everything runs in your browser, on your own processor. Nothing is uploaded.
+
+**Models.** Pick a design from the open study or a sample, set the size of a plain box, or import a mesh (`.obj`, `.stl`, three.js `.json`). Set the units and the up axis after importing. North is +Y. Model solids as closed meshes.
+
+### Wind
+
+* **Settings:** wind direction (dial), speed, terrain category, air temperature, altitude, mesh, domain size, averaging time, turbulent inflow.
+* **Results:** drag, crosswind force, overturning moment, peak gust load, load by height, pressure in Pa or as Cp, wind speed, speed-up, gustiness and comfort bands on a plan or section, and moving streaks through the flow.
+* **Speed** is the 10-minute mean at 10 m above open country, as in weather data. Changing speed, temperature or altitude updates the results at once, because the flow around sharp-edged buildings does not depend on speed. Changing direction, terrain or mesh needs a new run.
+* **Method:** D3Q19 lattice Boltzmann, regularised collision, Smagorinsky sub-grid model (Cs 0.14). Inflow follows the EN 1991-1-4 log-law profile and turbulence intensity, with synthetic turbulence from a von Karman spectrum. The ground uses a rough-wall log law and buildings use bounce-back. Loads come from momentum exchange. Below z_min the log law continues to the ground instead of staying constant as in the code.
+
+### Solar
+
+* **Settings:** city or coordinates, period, hours, cloud cover, haze, ground reflectance, or an EPW weather file.
+* **Method:** NOAA sun position, Ineichen–Perez clear sky, Kasten–Czeplak clouds with the Erbs diffuse split, Hay–Davies sky on 145 Tregenza patches, ground reflection, and a ray test for every sun and sky direction.
+* Without a weather file the sky is clear, so annual totals are higher than real ones. Load an EPW for design decisions.
+
+### Structure
+
+* **Settings:** material and thickness per part, load combination, live load, wind (Eurocode pressures or the wind simulation result), static seismic coefficient, mesh.
+* **Method:** linear-elastic 8-node bricks with incompatible modes on a voxel mesh. Thin parts keep the membrane and bending stiffness of their real thickness. The solver is SSOR-preconditioned conjugate gradients.
+* It does not check buckling, cracking, connections, reinforcement or dynamics.
+
+### How accurate is it?
+
+Run the checks yourself with `node tools/sim-tests/wind.test.cjs`, `solar.test.cjs` and `structure.test.cjs`.
+
+| Check | Result |
+|---|---|
+| Wind: 6 m cube, 120 000 to 400 000 cells | Cd 0.91–1.02. Flow reattaches 1.8–1.9 heights behind the cube. Peak Cp on the windward face is 0.93–1.00, higher than the 0.73 reported in [one published CFD study of the Silsoe cube](https://arxiv.org/pdf/1703.08963), so windward pressures are on the safe side. |
+| Solar: against pvlib, Dhaka | Sun position within 0.02°, clear-sky irradiance within 1 W/m², annual totals on five orientations within 0.5 % |
+| Structure: against beam theory | Deflection within 1.3 % for solid columns. A thin wall falls between the beam and plate solutions. Reactions balance the loads. |
+
+These are early-design tools. Use a wind tunnel, a validated CFD package or an engineer for final design, façade pressures and safety.
 
 ---
 
@@ -329,6 +372,7 @@ Keys are dimension names without the `in:` / `out:` prefix.
 |---|---|
 | `?data=<url>` | Loads a CSV or folder URL on open. **Share** builds this link for you. |
 | `?sample=1…3` | Opens a built-in sample. |
+| `?lab=wind` / `solar` / `structure` | Opens a simulation. |
 | `?min=true` | Minimal interface without the sidebar, for embedding in an `<iframe>`. |
 | `?theme=dark` / `light` | Forces a theme. |
 | `?ID=<base64>` | Older base64-encoded share links still open. |
@@ -364,6 +408,11 @@ assets/
   js/charts.js             Parallel coordinates (canvas + SVG) and scatter plot
   js/viewer3d.js           Lazy-loaded 3D viewer (three.js r70 for Spectacles JSON)
   js/live.js               MCP live link (page side)
+  js/sim/geometry.js       Mesh import, voxeliser, mesh refinement
+  js/sim/wind.js           Wind: lattice Boltzmann large-eddy solver
+  js/sim/solar.js          Sun, sky and ray tracing
+  js/sim/structure.js      Finite-element solver
+  js/sim/lab.js            Simulation workspace: controls, 3D view, results
   js/agents.js             Analysis, prompt building, agent registry and providers, Markdown
   js/app.js                UI wiring
   vendor/                  d3 v7, three.js r70 + OrbitControls
@@ -374,6 +423,7 @@ agent-bridge/
   server.mjs               Local bridge for CLI agents (no dependencies)
   agents.json              Which commands the bridge may run
 samples/                   Three sample studies (wave-canopy, twisting-tower, louvred-facade)
+tools/sim-tests/           Accuracy checks for the three solvers (Node)
 tools/sample-generator/    Scripts that generate the sample data, 3D models and preview images
 ```
 

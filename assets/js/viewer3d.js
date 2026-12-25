@@ -21,6 +21,8 @@
     return loading;
   }
 
+  V.ensure = ensureThree; // also used by the simulation workspace
+
   function setup(host) {
     const W = host.clientWidth || 400, H = host.clientHeight || 300;
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });

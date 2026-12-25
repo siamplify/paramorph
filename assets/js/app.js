@@ -48,6 +48,7 @@
      Home ↔ app
      ====================================================================== */
   function showHome() {
+    DE.lab.hide();
     document.body.classList.add('is-home');
     $('#home').hidden = false; $('#app').hidden = true;
     closeAI(); closeDetail(); toggleFilters(false);
@@ -55,9 +56,13 @@
     window.scrollTo({ top: 0 });
   }
   function showApp() {
+    DE.lab.hide();
+    setLabParam();
     document.body.classList.remove('is-home');
     $('#home').hidden = true; $('#app').hidden = false;
   }
+
+  function setLabParam() { try { const u = new URL(location.href); u.searchParams.delete('lab'); history.replaceState(null, '', u); } catch (e) {} }
 
   // Scroll to a section (keyboard 1 / 2)
   function setView(v) {
@@ -133,7 +138,7 @@
   function setUrlParam(k, v) {
     try {
       const u = new URL(location.href);
-      ['sample', 'data', 'ID'].forEach((x) => u.searchParams.delete(x));
+      ['sample', 'data', 'ID', 'lab'].forEach((x) => u.searchParams.delete(x));
       if (k && v != null) u.searchParams.set(k, v);
       history.replaceState(null, '', u);
     } catch (e) {}
@@ -404,6 +409,7 @@
     $('#detail-ai').hidden = ai == null; $('#detail-ai').textContent = '✦ AI score ' + ai;
 
     const has3d = !!r.model;
+    $('#detail-sim').hidden = !has3d;
     $('.media__tabs').hidden = !has3d;
     if (!has3d) mediaMode = '2d';
     $('#detail-imgsel-wrap').hidden = r.imgs.length < 2 || mediaMode === '3d';
@@ -744,12 +750,13 @@
   function wire() {
     $('#btn-theme').addEventListener('click', () => setTheme(DE.isDark() ? 'light' : 'dark'));
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { if (!store.get('de.theme')) { renderAllCharts(); } });
-    $('#brand').addEventListener('click', (e) => { if (S.rows.length && !document.body.classList.contains('is-home')) { e.preventDefault(); showHome(); } });
+    $('#brand').addEventListener('click', (e) => { if ((S.rows.length || document.body.classList.contains('is-lab')) && !document.body.classList.contains('is-home')) { e.preventDefault(); showHome(); } });
 
     // home
     renderSamples(); startReadouts();
     $('#samples').addEventListener('click', (e) => { const b = e.target.closest('[data-sample]'); if (b) loadSample(+b.dataset.sample); });
     $('#btn-hero-sample').addEventListener('click', () => loadSample(0));
+    $$('[data-lab]').forEach((b) => b.addEventListener('click', () => DE.lab.open(b.dataset.lab)));
 
     // load dialog
     const openLoad = () => { $('#load-error').hidden = true; $('#in-gkey').value = store.get('de.gkey', ''); $('#dlg-load').showModal(); };
@@ -887,6 +894,7 @@
       DE.setRating(r.id, r.values.Rating === n ? 0 : n); renderDetail();
     });
     $('#detail-ask').addEventListener('click', () => { closeDetail(); scope = 'design'; syncScope(); openAI(); runAI('__design'); });
+    $('#detail-sim').addEventListener('click', () => { const id = S.selected; closeDetail(); DE.lab.open('wind', S.rows.filter((r) => r.model).findIndex((r) => r.id === id) + 1); });
     $('#detail-copy').addEventListener('click', () => {
       const r = S.byId.get(S.selected);
       const txt = designLabel(r.id) + '\n' + S.dims.map((d) => `${d.key}\t${r.values[d.key]}`).join('\n');
@@ -1009,7 +1017,7 @@
       const k = e.key.toLowerCase();
       if (k === 't') $('#btn-theme').click();
       if (k === 'o') openLoad();
-      if (!S.rows.length) return;
+      if (!S.rows.length || document.body.classList.contains('is-lab')) return;
       if (e.key === 'ArrowRight' && !$('#detail').hidden) stepDetail(1);
       if (e.key === 'ArrowLeft' && !$('#detail').hidden) stepDetail(-1);
       if (k === 'r') DE.resetAll();
@@ -1027,6 +1035,7 @@
      ====================================================================== */
   // Hooks used by the MCP live link (live.js)
   DE.ui = {
+    showHome, showApp,
     refresh() {
       if (!S.rows.length) return;
       if (S.sort.key === '__ai') { $('#sort-by').value = '__ai'; $('#sort-dir').classList.remove('is-flipped'); }
@@ -1052,6 +1061,7 @@
     if (!data && q.get('ID')) { try { data = atob(q.get('ID')); } catch (e) {} } // older base64 share links
     if (data) guard(() => DE.loadFromUrl(data));
     else if (q.get('sample')) loadSample(Math.max(0, Math.min(SAMPLES.length - 1, (+q.get('sample') || 1) - 1)));
+    else if (q.get('lab')) DE.lab.open(q.get('lab'));
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })(window.DE);
